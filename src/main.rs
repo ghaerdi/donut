@@ -349,7 +349,7 @@ impl Render for ViceDonut {
                     GPUI_TAG,
                 );
                 if std::env::var("VICE_PROFILE").is_ok() {
-                    let names = ["background", "aura", "depth", "particles", "bloom"];
+                    let names = ["clear", "aura", "depth", "particles", "bloom"];
                     let mut total = 0.0;
                     for (name, ms) in names.iter().zip(self.phases) {
                         println!("[vice-donut]   {name:>10}: {ms:6.2} ms");

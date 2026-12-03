@@ -187,17 +187,6 @@ impl Camera {
             depth,
         ))
     }
-
-    /// Screen y of the horizon for a horizontal plane at the camera's height.
-    ///
-    /// The gradient of the ground is drawn in screen space, so this is the one
-    /// number that keeps the painted horizon consistent with the 3D camera.
-    pub fn horizon_y(&self) -> f32 {
-        if self.up.y.abs() < 1e-4 {
-            return self.cy;
-        }
-        self.cy + self.focal * (self.forward.y / self.up.y)
-    }
 }
 
 #[cfg(test)]

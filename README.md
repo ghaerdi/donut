@@ -13,20 +13,22 @@ window GPUI actually painted under Xvfb + lavapipe. It is not a mock-up.
 - **A particle donut, not a solid torus.** 28,000 points are distributed over
   the torus surface with area-weighted sampling, lit per point (magenta key,
   cyan rim, warm fill), coloured from a cyclic Vice City ramp, and blended as
-  tiny dots. The hole is left transparent, so the grid and sunset show through.
+  tiny dots. The hole is left open, so the solid field shows through.
 - **The torus mesh is depth-only.** It rasterises into the depth buffer to hide
   the far half of the tube, and writes no colour. Every coloured pixel of the
   donut comes from a particle.
 - **The dark backing is not a surface.** The depth-masked tube region is
-  darkened to near-black before the particles are drawn. This is the ASCII
-  donut's black terminal: without it the sunset shines through the gaps and the
-  ring reads as a glowing ball. The hole has no depth, so it stays open.
+  darkened to the background before the particles are drawn. This keeps the
+  gaps between particles black instead of letting the halo wash through them,
+  so the ring reads as a ring rather than a glowing ball. The hole has no depth,
+  so it stays open.
 - **Motion:** the torus spins at 1.35 rad/s, tilts and wobbles; every particle
   drifts slightly in `(u, v)` and twinkles; 380 dust motes orbit it, and 180
   sparks/embers fly off the surface. Everything is an analytic function of scene
   time, so no state is integrated and a frozen frame is reproducible.
-- **The backdrop:** a sunset gradient, stars, a small striped sun, a perspective
-  grid, a soft bloom, scanlines and ordered dithering.
+- **The backdrop is a solid field:** `NIGHT`, a near-black indigo, with a soft
+  bloom, scanlines and ordered dithering. There is no sky, sun, grid, stars or
+  floor; the donut is the only scene element.
 
 The lineage is the classic ASCII donut: sample a torus densely enough and the
 samples read as a surface. The torus only exists in the depth pass; the visible
@@ -140,8 +142,8 @@ PNG has real pixel variance. It writes `docs/vice-donut.png` and
 Two runs of the same build produce a byte-identical PNG:
 
 ```
-md5  36fdcf27af370a75d53cc5646f41fee4  docs/vice-donut.png
-1280x800, 138,977 colours, sd=0.144653, 589,592 bytes
+md5  a331a37dd867d90329fc6aec67c2ef7b  docs/vice-donut.png
+1280x800, 66,245 colours, sd=0.0837833, 423,497 bytes
 ```
 
 The design makes that repeatable: the pose is a function of `t`, a frozen frame
@@ -154,19 +156,19 @@ deterministic, and the PNG is stripped of metadata.
 Measured on this host:
 
 - **Headless, lavapipe + Xvfb**, 1280x800 window and buffer, 28k particles:
-  232 frames in 5.02 s = **46.2 fps average**, compose **25.1 ms** on the final
-  frame (`docs/last-run.json`), blit 0.3 ms. The host is shared, so compose is
-  noisy: repeated runs of this same build ranged from about 10 to 26 ms, and the
-  average from about 39 to 46 fps. The 28k per-particle surface/lighting loop is
-  the largest phase; run `VICE_PROFILE=1` to see the split. The particle math
-  runs on a six-worker rayon pool while the dot writes stay in a deterministic
-  order.
+  155 frames in 5.01 s = **30.9 fps average**, compose **23.6 ms** on the final
+  frame (`docs/last-run.json`), blit 0.5 ms. The host is shared, so the average
+  moves with load; compose is the more stable number. The 28k per-particle
+  surface/lighting loop is the largest phase now that the background
+  passes are gone; run `VICE_PROFILE=1` to see the split. The particle math runs
+  on a six-worker rayon pool while the dot writes stay in a deterministic order.
 - **Real session, niri, forced Radeon 890M**, 1781x1135 logical on a 4K/2x
-  output, 1048x668 buffer, 28k particles: 151 frames in 6.01 s = **25.1 fps
-  average**; compose 23.2 ms, blit 0.2 ms. The 4K column is 8.1 M device pixels;
-  the internal buffer is capped by the pixel budget. Compose is 23.2 ms; the
-  remaining interval is present/compositor scheduling outside the app's paint
-  callback. This is the number the app itself reports, not a headless estimate.
+  output, 1048x668 buffer, 28k particles: compose **19.9 ms**, blit 1.0 ms. The
+  4K column is 8.1 M device pixels; the internal buffer is capped by the pixel
+  budget. Overall fps on this shared host is dominated by present/compositor
+  scheduling and ranged from 8 to 25 fps across runs; the app's compose time is
+  the part it controls. These are the numbers the app itself reports, not a
+  headless estimate.
 - The default NVIDIA adapter is much slower on this host; the `ZED_DEVICE_ID`
   command above is the working configuration. The app prints the adapter only
   with `RUST_LOG=gpui_wgpu=info`.
@@ -176,7 +178,7 @@ Measured on this host:
 | File | What lives there |
 | --- | --- |
 | `src/main.rs` | window, frame clock, HUD, pointer capture, CLI/env knobs, run stats |
-| `src/scene.rs` | camera, sky/sun/grid, aura, compose order, blit |
+| `src/scene.rs` | camera, solid clear, aura, compose order, blit |
 | `src/torus.rs` | torus mesh, depth-only rasteriser, surface sampling, pose |
 | `src/particles.rs` | 28k surface particles, dust, sparks, per-point shading |
 | `src/raster.rs` | BGRA framebuffer, depth-tested blend/add, bloom and post |
@@ -188,7 +190,7 @@ Measured on this host:
 ## Tests and checks
 
 ```sh
-nix develop --command cargo test --release   # 28 tests
+nix develop --command cargo test --release   # 27 tests
 nix develop --command cargo fmt --check
 nix develop --command cargo build --release
 ./headless-check.sh                          # real frame + content gate

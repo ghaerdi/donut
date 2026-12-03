@@ -153,32 +153,6 @@ impl Framebuffer {
         self.depth.fill(f32::INFINITY);
     }
 
-    #[inline]
-    pub fn blend(&mut self, x: i32, y: i32, color: Color, alpha: f32) {
-        if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
-            return;
-        }
-        let alpha = alpha.clamp(0.0, 1.0);
-        if alpha <= 0.0 {
-            return;
-        }
-        let i = (y as usize * self.width + x as usize) * 4;
-        if alpha >= 1.0 {
-            let [b, g, r, _] = color.to_bgra();
-            self.pixels[i] = b;
-            self.pixels[i + 1] = g;
-            self.pixels[i + 2] = r;
-            return;
-        }
-        let inv = 1.0 - alpha;
-        let dst_b = self.pixels[i] as f32;
-        let dst_g = self.pixels[i + 1] as f32;
-        let dst_r = self.pixels[i + 2] as f32;
-        self.pixels[i] = (color.b * 255.0 * alpha + dst_b * inv) as u8;
-        self.pixels[i + 1] = (color.g * 255.0 * alpha + dst_g * inv) as u8;
-        self.pixels[i + 2] = (color.r * 255.0 * alpha + dst_r * inv) as u8;
-    }
-
     /// Additive write, optionally occluded by the depth buffer.
     ///
     /// `depth` is the view depth of the light being added. A particle behind the

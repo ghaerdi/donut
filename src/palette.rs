@@ -49,23 +49,11 @@ impl Color {
 }
 
 pub const NIGHT: Color = Color::hex(0x07021A);
-pub const DEEP_INDIGO: Color = Color::hex(0x150634);
-pub const INDIGO: Color = Color::hex(0x2A0B4C);
 pub const PURPLE: Color = Color::hex(0x5A1A82);
-pub const MAGENTA: Color = Color::hex(0xB01E8C);
 pub const HOT_PINK: Color = Color::hex(0xFF2E97);
 pub const CYAN: Color = Color::hex(0x1CE7FF);
 pub const WHITE: Color = Color::hex(0xFFF6FF);
 pub const ORANGE: Color = Color::hex(0xFF7A3D);
-pub const CORAL: Color = Color::hex(0xFF4D6D);
-
-pub const SUN_STOPS: &[Color] = &[
-    Color::hex(0xFFF3A0),
-    Color::hex(0xFFD166),
-    Color::hex(0xFF8A3D),
-    Color::hex(0xFF3F86),
-    Color::hex(0xB01E8C),
-];
 
 pub const TORUS_STOPS: &[Color] = &[
     CYAN,
@@ -104,10 +92,6 @@ pub const DUST_STOPS: &[Color] = &[
     Color::hex(0xFF6CCB),
     Color::hex(0xFFB36B),
 ];
-
-pub fn sun_color(v: f32) -> Color {
-    gradient(SUN_STOPS, v.clamp(0.0, 1.0))
-}
 
 #[cfg(test)]
 mod tests {
