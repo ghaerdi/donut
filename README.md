@@ -101,8 +101,8 @@ client; this project deliberately does not fork the framework for that.
 
 The interaction is exercised end-to-end under Xvfb: `C` engages capture, moving
 the pointer to the top-right produces yaw `2.612` / pitch `0.680`, and
-`Escape` releases; the same values appear in `docs/last-run.json` during the
-run. This is the capture-mode frame from that run:
+`Escape` releases; the run's stats are in `docs/capture-run.json`. This is the
+capture-mode frame from that run:
 
 ![capture mode](docs/vice-donut-rotated.png)
 
