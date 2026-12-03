@@ -366,7 +366,7 @@ impl Render for ViceDonut {
         let telemetry = self.telemetry();
         let hint = if self.frozen.is_none() {
             Some(if self.captured {
-                "CAPTURED  ·  MOVE TO ROTATE  ·  CLICK / ESC TO RELEASE"
+                "CAPTURED  ·  MOVE TO ROTATE  ·  CLICK / C / ESC TO RELEASE"
             } else {
                 "CLICK OR C  ·  CAPTURE THE POINTER  ·  FULLSCREEN"
             })
