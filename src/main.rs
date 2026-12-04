@@ -16,12 +16,13 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use gpui::{
-    canvas, div, prelude::*, px, rgb, size, App, Bounds, Context, FontWeight, IntoElement, Render,
+    canvas, div, prelude::*, px, rgb, size, App, Bounds, Context, CursorStyle, FocusHandle,
+    FontWeight, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Render,
     Size, TitlebarOptions, Window, WindowBounds, WindowOptions,
 };
 use gpui_platform::application;
 
-use scene::Scene;
+use scene::{Scene, ViewControl};
 
 /// The zed release tag this binary is built against: `v1.30.2`.
 ///
@@ -64,11 +65,21 @@ struct ViceDonut {
     window_h: f32,
     stats_path: Option<PathBuf>,
     finished: bool,
+    focus_handle: FocusHandle,
+    /// Pointer capture: fullscreen the window and steer the donut from the
+    /// pointer's position. GPUI 1.30.2 has no relative-pointer lock, so this is
+    /// the closest honest implementation; see the README.
+    captured: bool,
+    /// Pointer position in window-normalized `[-1, 1]` coordinates.
+    pointer: (f32, f32),
+    view_yaw: f32,
+    view_pitch: f32,
 }
 
 impl ViceDonut {
-    fn new(capture: Option<Capture>, window_w: f32, window_h: f32) -> Self {
+    fn new(capture: Option<Capture>, window_w: f32, window_h: f32, cx: &mut Context<Self>) -> Self {
         let now = Instant::now();
+        let focus_handle = cx.focus_handle();
         let frozen = capture.map(|c| c.t);
         let run_secs: Option<f32> = std::env::var("VICE_RUN_SECS")
             .ok()
@@ -107,15 +118,29 @@ impl ViceDonut {
             window_h,
             stats_path,
             finished: false,
+            focus_handle,
+            captured: false,
+            pointer: (0.0, 0.0),
+            view_yaw: 0.0,
+            view_pitch: 0.0,
         }
     }
 
     fn advance(&mut self) -> f32 {
         let now = Instant::now();
         let elapsed = (now - self.last_frame).as_secs_f32().max(1e-6);
+        let dt = elapsed.clamp(0.0005, 0.1);
         self.last_frame = now;
         if self.frozen.is_none() {
-            self.clock += elapsed.clamp(0.0005, 0.1);
+            self.clock += dt;
+        }
+        if self.captured {
+            let (target_yaw, target_pitch) = view_target(self.pointer);
+            // A critically damped-ish follow: the donut steers toward the
+            // pointer instead of snapping, so small mouse jitter stays soft.
+            let follow = 1.0 - (-dt * 12.0).exp();
+            self.view_yaw += (target_yaw - self.view_yaw) * follow;
+            self.view_pitch += (target_pitch - self.view_pitch) * follow;
         }
         self.frames += 1;
         let ms = elapsed * 1000.0;
@@ -133,7 +158,21 @@ impl ViceDonut {
     }
 
     fn draw_frame(&mut self, window: &mut Window, bounds: Bounds<gpui::Pixels>) {
-        let stats = self.scene.draw(window, bounds, self.clock);
+        let cursor = if self.captured {
+            CursorStyle::Crosshair
+        } else {
+            CursorStyle::Arrow
+        };
+        window.set_window_cursor_style(cursor);
+        let stats = self.scene.draw(
+            window,
+            bounds,
+            self.clock,
+            ViewControl {
+                yaw: self.view_yaw,
+                pitch: self.view_pitch,
+            },
+        );
         self.particles = stats.particles;
         self.compose_ms = stats.compose_ms;
         self.blit_ms = stats.blit_ms;
@@ -153,11 +192,14 @@ impl ViceDonut {
 
     fn stats_json(&self) -> String {
         format!(
-            "{{\"app\":\"vice-donut\",\"gpui_rev\":\"{}\",\"gpui_tag\":\"{}\",\"t\":{:.4},\"frozen\":{},\"frames\":{},\"fps\":{:.2},\"avg_fps\":{:.2},\"frame_ms\":{:.3},\"compose_ms\":{:.3},\"blit_ms\":{:.3},\"window\":[{:.0},{:.0}],\"canvas\":[{:.0},{:.0}],\"window_scale\":{:.3},\"render_scale\":{:.3},\"buffer\":[{},{}],\"particles\":{},\"elapsed_s\":{:.2}}}",
+            "{{\"app\":\"vice-donut\",\"gpui_rev\":\"{}\",\"gpui_tag\":\"{}\",\"t\":{:.4},\"frozen\":{},\"captured\":{},\"view_yaw\":{:.3},\"view_pitch\":{:.3},\"frames\":{},\"fps\":{:.2},\"avg_fps\":{:.2},\"frame_ms\":{:.3},\"compose_ms\":{:.3},\"blit_ms\":{:.3},\"window\":[{:.0},{:.0}],\"canvas\":[{:.0},{:.0}],\"window_scale\":{:.3},\"render_scale\":{:.3},\"buffer\":[{},{}],\"particles\":{},\"elapsed_s\":{:.2}}}",
             GPUI_REV,
             GPUI_TAG,
             self.clock,
             self.frozen.is_some(),
+            self.captured,
+            self.view_yaw,
+            self.view_pitch,
             self.frames,
             self.fps,
             self.avg_fps(),
@@ -181,6 +223,37 @@ impl ViceDonut {
         if let Some(path) = &self.stats_path {
             let _ = std::fs::write(path, self.stats_json());
         }
+    }
+
+    fn enter_capture(&mut self, pointer: (f32, f32), window: &mut Window, cx: &mut Context<Self>) {
+        if self.captured {
+            return;
+        }
+        self.captured = true;
+        self.pointer = pointer;
+        println!("[vice-donut] capture: on");
+        if !window.is_fullscreen() {
+            // Fullscreen is the confinement mechanism: the pointer can no
+            // longer leave the window on this single-output host while it
+            // steers the donut.
+            window.toggle_fullscreen();
+        }
+        cx.notify();
+    }
+
+    fn release_capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.captured {
+            return;
+        }
+        self.captured = false;
+        if window.is_fullscreen() {
+            window.toggle_fullscreen();
+        }
+        println!(
+            "[vice-donut] capture: off (yaw {:.3}, pitch {:.3})",
+            self.view_yaw, self.view_pitch
+        );
+        cx.notify();
     }
 
     fn avg_fps(&self) -> f32 {
@@ -249,6 +322,9 @@ impl ViceDonut {
 impl Render for ViceDonut {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.advance();
+        // The root view owns the focus handle so Escape can release the
+        // pointer capture. Re-focusing is a no-op once it is already focused.
+        window.focus(&self.focus_handle, cx);
         window.request_animation_frame();
 
         if let Some(limit) = self.run_secs {
@@ -288,11 +364,53 @@ impl Render for ViceDonut {
         let entity = cx.entity();
         let hud = self.hud();
         let telemetry = self.telemetry();
+        let hint = if self.frozen.is_none() {
+            Some(if self.captured {
+                "CAPTURED  ·  MOVE TO ROTATE  ·  CLICK / ESC TO RELEASE"
+            } else {
+                "CLICK OR C  ·  CAPTURE THE POINTER  ·  FULLSCREEN"
+            })
+        } else {
+            None
+        };
 
-        div()
+        let mut root = div()
+            .id("vice-donut-root")
             .relative()
             .size_full()
             .bg(rgb(0x07021A))
+            .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.is_held {
+                    return;
+                }
+                match event.keystroke.key.as_str() {
+                    "escape" => this.release_capture(window, cx),
+                    "c" if this.captured => this.release_capture(window, cx),
+                    "c" => this.enter_capture((0.0, 0.0), window, cx),
+                    _ => {}
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    window.focus(&this.focus_handle, cx);
+                    if this.captured {
+                        // A second click is the fallback release path if the
+                        // keyboard focus is ever lost.
+                        this.release_capture(window, cx);
+                    } else {
+                        let pointer = normalized_pointer(event.position, window);
+                        this.enter_capture(pointer, window, cx);
+                    }
+                }),
+            )
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                if this.captured {
+                    this.pointer = normalized_pointer(event.position, window);
+                    cx.notify();
+                }
+            }))
             .child(
                 canvas(
                     move |bounds, _window, _cx| bounds,
@@ -324,8 +442,51 @@ impl Render for ViceDonut {
                     .text_color(rgb(0xFF6CCB))
                     .opacity(0.55)
                     .child("MIAMI / 1986  ·  TORUS.SYS"),
-            )
+            );
+
+        if let Some(hint) = hint {
+            root = root.child(
+                div()
+                    .absolute()
+                    .bottom(px(22.0))
+                    .left(px(0.0))
+                    .right(px(0.0))
+                    .flex()
+                    .justify_center()
+                    .font_family(FONT)
+                    .text_size(px(9.0))
+                    .text_color(rgb(0x1CE7FF))
+                    .opacity(if self.captured { 0.8 } else { 0.45 })
+                    .child(hint),
+            );
+        }
+        root
     }
+}
+
+const MAX_VIEW_YAW: f32 = std::f32::consts::PI * 0.95;
+const MAX_VIEW_PITCH: f32 = 0.85;
+
+/// Map a normalized pointer position to a target donut rotation.
+///
+/// Screen x steers yaw; screen y steers pitch with the sign flipped so moving
+/// the pointer up tips the donut up. Both axes are clamped to a comfortable
+/// orbit range rather than spun without limit.
+fn view_target(pointer: (f32, f32)) -> (f32, f32) {
+    (
+        pointer.0.clamp(-1.0, 1.0) * MAX_VIEW_YAW,
+        -pointer.1.clamp(-1.0, 1.0) * MAX_VIEW_PITCH,
+    )
+}
+
+fn normalized_pointer(position: gpui::Point<gpui::Pixels>, window: &Window) -> (f32, f32) {
+    let size = window.viewport_size();
+    let width = size.width.as_f32().max(1.0);
+    let height = size.height.as_f32().max(1.0);
+    (
+        (position.x.as_f32() / width * 2.0 - 1.0).clamp(-1.0, 1.0),
+        (position.y.as_f32() / height * 2.0 - 1.0).clamp(-1.0, 1.0),
+    )
 }
 
 fn parse_window(raw: &str) -> Option<(f32, f32)> {
@@ -442,7 +603,7 @@ fn main() {
             },
             move |window, cx| {
                 window.activate_window();
-                cx.new(move |_| ViceDonut::new(capture, window_w, window_h))
+                cx.new(move |cx| ViceDonut::new(capture, window_w, window_h, cx))
             },
         )
         .expect("failed to open the vice-donut window");
@@ -464,6 +625,17 @@ mod tests {
     fn window_size_parser_rejects_garbage_and_tiny_windows() {
         assert_eq!(parse_window("big"), None);
         assert_eq!(parse_window("100x100"), None);
+    }
+
+    #[test]
+    fn view_target_centers_and_clamps() {
+        assert_eq!(view_target((0.0, 0.0)), (0.0, 0.0));
+        let (yaw, pitch) = view_target((10.0, -10.0));
+        assert!((yaw - MAX_VIEW_YAW).abs() < 1e-6);
+        assert!((pitch - MAX_VIEW_PITCH).abs() < 1e-6);
+        let (yaw, pitch) = view_target((-10.0, 10.0));
+        assert!((yaw + MAX_VIEW_YAW).abs() < 1e-6);
+        assert!((pitch + MAX_VIEW_PITCH).abs() < 1e-6);
     }
 
     #[test]
