@@ -8,8 +8,8 @@ if [ -z "${VICE_HARNESS_ENV:-}" ]; then
 fi
 
 BIN=${BIN:-$PROJ/target/release/vice-donut}
-SHOT=${SHOT:-$PROJ/docs/vice-donut.png}
-STATS=${STATS:-$PROJ/docs/last-run.json}
+SHOT=${SHOT:-$PROJ/target/headless/vice-donut.png}
+STATS=${STATS:-$PROJ/target/headless/last-run.json}
 T=${VICE_T:-12}
 RUN_SECS=${VICE_RUN_SECS:-15}
 GEOMETRY=${XVFB_GEOMETRY:-1600x1000x24}
@@ -21,7 +21,7 @@ for tool in Xvfb import identify xwininfo; do
 done
 [ -x "$BIN" ] || { echo "missing binary: $BIN (run: devenv shell cargo build --release)" >&2; exit 1; }
 
-mkdir -p "$PROJ/docs"
+mkdir -p "$(dirname "$SHOT")" "$(dirname "$STATS")"
 LOG=$(mktemp -d "${TMPDIR:-/tmp}/vice-donut-XXXXXX")
 DISP=""
 XVFB_PID=""

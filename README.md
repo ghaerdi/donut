@@ -5,11 +5,7 @@ A spinning donut made of 28,000 particles, rendered with
 
 ![vice-donut demo](docs/demo.gif)
 
-The loop above is recorded from the running app. The still below comes from
-`headless-check.sh`, which captures one frame from an X11 window that GPUI
-painted under Xvfb and lavapipe.
-
-![vice-donut](docs/vice-donut.png)
+The loop above is recorded from the running app.
 
 ## What is drawn
 
@@ -113,10 +109,6 @@ does not fork the framework for that.
 
 The interaction is exercised end to end under Xvfb. C engages capture, moving the
 pointer to the top-right produces yaw 2.612 and pitch 0.680, and Escape releases.
-The run's stats are in `docs/capture-run.json`. This is the capture-mode frame
-from that run:
-
-![capture mode](docs/vice-donut-rotated.png)
 
 ### Knobs
 
@@ -146,13 +138,13 @@ The harness re-execs inside `devenv shell`, starts its own Xvfb display, sets
 lavapipe as the only Vulkan ICD, and unsets `WAYLAND_DISPLAY`. GPUI prefers
 Wayland whenever it is set, which would leave Xvfb empty. It waits for the app's
 X11 window, captures that window rather than the X root, and retries until the
-PNG has real pixel variance. It writes `docs/vice-donut.png` and
-`docs/last-run.json`.
+PNG has real pixel variance. It writes `target/headless/vice-donut.png` and
+`target/headless/last-run.json`, both ignored by Git.
 
 Two runs of the same build produce a byte-identical PNG:
 
 ```
-md5  a331a37dd867d90329fc6aec67c2ef7b  docs/vice-donut.png
+md5  a331a37dd867d90329fc6aec67c2ef7b  target/headless/vice-donut.png
 1280x800, 66,245 colours, sd=0.0837833, 423,497 bytes
 ```
 
@@ -166,9 +158,9 @@ deterministic, and the PNG is stripped of metadata.
 Measured on the development machine:
 
 - Headless, lavapipe and Xvfb, 1280x800 window and buffer, 28k particles: 155
-  frames in 5.01 s, 30.9 fps average, compose 23.6 ms on the final frame
-  (`docs/last-run.json`), blit 0.5 ms. The host is shared, so the average moves
-  with load; compose is the more stable number. The per-particle
+  frames in 5.01 s, 30.9 fps average, compose 23.6 ms on the final frame,
+  blit 0.5 ms. The host is shared, so the average moves with load; compose is the
+  more stable number. The per-particle
   surface and lighting loop is the largest phase now that the background passes
   are gone. Run `VICE_PROFILE=1` to see the split. The particle math runs on a
   six-worker rayon pool while the dot writes stay in a deterministic order.
