@@ -1,5 +1,5 @@
 {
-  description = "vice-donut — a neon 3D torus on GPUI";
+  description = "vice-donut — a particle donut on GPUI";
 
   # Pin nixpkgs to the host's revision: the devShell's glibc must be at least as
   # new as the one the system Vulkan/EGL drivers were built against, or the
