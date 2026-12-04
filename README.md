@@ -80,8 +80,31 @@ nix develop --command env ZED_DEVICE_ID=0x150e ./target/release/vice-donut
 with `RUST_LOG=gpui_wgpu=info`; the line `Selected GPU` names the adapter. On a
 single-GPU machine the filter is unnecessary.
 
-The window is 1280x800 logical. niri tiles it; `Mod+F` fullscreens the column,
-and closing the window exits. There are no in-app controls.
+The window is 1280x800 logical. niri tiles it; closing the window exits.
+
+## Controls
+
+- **Click** the window (or press **C**): enter capture mode. The window goes
+  fullscreen so the pointer cannot leave it on this single-output host, and the
+  cursor becomes a crosshair.
+- **Move the pointer**: horizontal motion steers the donut around world Y;
+  vertical motion steers it around world X. The donut follows the pointer with
+  a soft spring. The automatic spin keeps running underneath.
+- **Click again, press C, or press Escape**: release capture, leave fullscreen,
+  and return to the plain auto-spinning view.
+
+A note on the word "lock": GPUI v1.30.2 does not expose relative pointer lock.
+Fullscreen is the confinement mechanism, and the cursor stays visible as a
+crosshair. A true invisible, infinitely rotating pointer would require adding
+`zwp_pointer_constraints_v1` and `zwp_relative_pointer_v1` to GPUI's Wayland
+client; this project deliberately does not fork the framework for that.
+
+The interaction is exercised end-to-end under Xvfb: `C` engages capture, moving
+the pointer to the top-right produces yaw `2.612` / pitch `0.680`, and
+`Escape` releases; the same values appear in `docs/last-run.json` during the
+run. This is the capture-mode frame from that run:
+
+![capture mode](docs/vice-donut-rotated.png)
 
 ### Knobs
 
@@ -131,12 +154,13 @@ deterministic, and the PNG is stripped of metadata.
 Measured on this host:
 
 - **Headless, lavapipe + Xvfb**, 1280x800 window and buffer, 28k particles:
-  198 frames in 5.01 s = **39.5 fps average**, compose **10.9 ms** on the final
-  frame (`docs/last-run.json`), blit 0.2 ms. The host is shared, so compose is
-  noisy: repeated runs of this same build ranged from about 11 to 26 ms. The
-  28k per-particle surface/lighting loop is the largest phase; run
-  `VICE_PROFILE=1` to see the split. The particle math runs on a six-worker
-  rayon pool while the dot writes stay in a deterministic order.
+  232 frames in 5.02 s = **46.2 fps average**, compose **25.1 ms** on the final
+  frame (`docs/last-run.json`), blit 0.3 ms. The host is shared, so compose is
+  noisy: repeated runs of this same build ranged from about 10 to 26 ms, and the
+  average from about 39 to 46 fps. The 28k per-particle surface/lighting loop is
+  the largest phase; run `VICE_PROFILE=1` to see the split. The particle math
+  runs on a six-worker rayon pool while the dot writes stay in a deterministic
+  order.
 - **Real session, niri, forced Radeon 890M**, 1781x1135 logical on a 4K/2x
   output, 1048x668 buffer, 28k particles: 151 frames in 6.01 s = **25.1 fps
   average**; compose 23.2 ms, blit 0.2 ms. The 4K column is 8.1 M device pixels;
@@ -151,7 +175,7 @@ Measured on this host:
 
 | File | What lives there |
 | --- | --- |
-| `src/main.rs` | window, frame clock, HUD, CLI/env knobs, run stats |
+| `src/main.rs` | window, frame clock, HUD, pointer capture, CLI/env knobs, run stats |
 | `src/scene.rs` | camera, sky/sun/grid, aura, compose order, blit |
 | `src/torus.rs` | torus mesh, depth-only rasteriser, surface sampling, pose |
 | `src/particles.rs` | 28k surface particles, dust, sparks, per-point shading |
@@ -164,15 +188,15 @@ Measured on this host:
 ## Tests and checks
 
 ```sh
-nix develop --command cargo test --release   # 27 tests
+nix develop --command cargo test --release   # 28 tests
 nix develop --command cargo fmt --check
 nix develop --command cargo build --release
 ./headless-check.sh                          # real frame + content gate
 ```
 
 The tests cover projection and camera basis, torus geometry and winding,
-deterministic particle generation, palette/gradient ranges, framebuffer depth
-behaviour, and the CLI/window parsers.
+deterministic particle generation, pointer-to-view clamping, palette/gradient
+ranges, framebuffer depth behaviour, and the CLI/window parsers.
 
 ## Limitations
 
