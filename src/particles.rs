@@ -1,13 +1,13 @@
 //! A donut made of particles.
 //!
-//! The ASCII donut is a torus sampled densely enough that the sampled points
-//! read as a surface. This is the same idea in colour: ~24k points are
-//! distributed over the torus surface, lit per point, and drawn as tiny opaque
-//! dots. The torus itself is rasterised into the depth buffer only, so points on
-//! the far side are hidden without any solid surface being painted.
+//! The ASCII donut is a torus sampled densely enough that the points read as a
+//! surface. This is the same idea in colour: 28,000 points are distributed over
+//! the torus surface, lit per point, and drawn as tiny opaque dots. The torus
+//! itself is rasterised into the depth buffer only, so points on the far side
+//! are hidden without painting a solid surface.
 //!
 //! Everything here is an analytic function of scene time. Nothing integrates
-//! state, so `--t 12.5` is the same frame on every machine.
+//! state, so `--t 12.5` gives the same frame on every machine.
 
 use crate::math::{Camera, Mat3, Vec3, TAU};
 use crate::palette::{gradient, Color, CYAN, DUST_STOPS, HOT_PINK, ORANGE, TORUS_STOPS, WHITE};
@@ -81,9 +81,6 @@ impl Particles {
         let mut rng = Rng::new(seed);
 
         let mut surface = Vec::with_capacity(SURFACE_COUNT);
-        // The tube's outer equator has more area than its inner equator, so a
-        // uniform (u, v) sample is denser on the inside. Rejecting by the local
-        // circumference produces an even shell instead.
         while surface.len() < SURFACE_COUNT {
             let u = rng.range(0.0, TAU);
             let v = rng.range(0.0, TAU);
@@ -92,8 +89,6 @@ impl Particles {
                 continue;
             }
             let roll = rng.f32();
-            // Keep the shell tight: large offsets blur the silhouette and,
-            // with a thin tube, fill the hole the eye needs to see.
             let offset = if roll < 0.90 {
                 rng.range(0.002, 0.030)
             } else if roll < 0.99 {
@@ -183,17 +178,10 @@ impl Particles {
     }
 
     fn draw_surface(&self, fb: &mut Framebuffer, cam: &Camera, pose: &Pose, t: f32) -> usize {
-        // The classic donut's single light, plus the blue rim that makes the
-        // neon palette read as light rather than paint.
         let key = Vec3::new(-0.55, 0.72, 0.44).normalize();
         let rim = Vec3::new(0.68, 0.05, -0.73).normalize();
         let fill = Vec3::new(0.0, -0.82, 0.57).normalize();
 
-        // Surface point, normal, projection, palette and lighting are all
-        // independent per particle; only the framebuffer write is shared. On a
-        // 24k field that split turns ~10 ms of serial math into a few
-        // milliseconds on the six-worker pool, while the dot splats stay in a
-        // deterministic order.
         let points: Vec<DrawParticle> = self
             .surface
             .par_iter()
@@ -211,8 +199,6 @@ impl Particles {
                 let facing = (1.0 - normal.dot(view).abs()).clamp(0.0, 1.0);
                 let edge = facing * facing;
 
-                // Hue travels around the major circle and the tube, so the
-                // bands themselves spin with the donut.
                 let hue = (p.hue + u / TAU * 0.68 + v / TAU * 0.22 + 0.04).rem_euclid(1.0);
                 let base = gradient(TORUS_STOPS, hue);
                 let lit = 0.16 + 0.84 * key_light;

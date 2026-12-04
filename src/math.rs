@@ -157,8 +157,6 @@ impl Camera {
         height: f32,
     ) -> Self {
         let forward = (target - pos).normalize();
-        // Right-handed basis: forward x up is screen-right when looking down
-        // -Z; `right x forward` then restores the camera's up axis.
         let right = forward.cross(up_hint).normalize();
         let up = right.cross(forward);
         let focal = (height * 0.5) / (fov_y_deg.to_radians() * 0.5).tan();
@@ -219,7 +217,6 @@ mod tests {
             800.0,
             600.0,
         );
-        // Looking down -Z, +X must land to the right of the optical axis.
         let (x, y, _) = cam.project(Vec3::new(1.0, 0.0, 0.0)).unwrap();
         assert!(x > 400.0);
         assert!((y - 300.0).abs() < 1e-3);

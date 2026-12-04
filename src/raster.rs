@@ -1,11 +1,11 @@
 //! A small CPU framebuffer and the compositing operations the scene needs.
 //!
 //! GPUI at this rev can upload one `RenderImage` per frame, but its quad path
-//! costs on the order of microseconds *per primitive*, independent of area. A
-//! torus mesh drawn as quads would spend the frame in the display list, so the
-//! scene is composited here and handed to GPUI as a single image. The depth
-//! buffer is what keeps the dust behind the torus from shining through it, and
-//! the bloom pass is what makes the neon read as light instead of paint.
+//! costs microseconds per primitive, independent of area. A torus mesh drawn as
+//! quads would spend the frame in the display list, so the scene is composited
+//! here and handed to GPUI as a single image. The depth buffer keeps the dust
+//! behind the torus from shining through it, and the bloom pass makes the neon
+//! read as light instead of paint.
 //!
 //! Pixels are stored BGRA8, the byte order `RenderImage` expects.
 
@@ -74,8 +74,6 @@ impl Framebuffer {
         self.depth = vec![f32::INFINITY; len];
         self.post = vec![1.0; len];
 
-        // A soft, wide vignette plus a two-line scanline. The scene is meant to
-        // read like a CRT, not like a flat PNG.
         let cx = self.width as f32 * 0.5;
         let cy = self.height as f32 * 0.5;
         let max_r2 = cx * cx + cy * cy;
@@ -191,8 +189,6 @@ impl Framebuffer {
         if !(radius > 0.0 && intensity > 0.0 && cx.is_finite() && cy.is_finite()) {
             return;
         }
-        // A one-pixel ramp at the rim keeps the smallest sparks from looking
-        // like square blocks after the blit is upscaled.
         let r = radius + 0.5;
         let r2 = r * r;
         let x0 = (cx - r).floor() as i32;
@@ -216,18 +212,16 @@ impl Framebuffer {
                     continue;
                 }
                 let fallen = 1.0 - d2 / r2;
-                // Squared falloff: a bright core with a long, soft tail.
                 self.add(x, y, color, intensity * fallen * fallen, depth);
             }
         }
     }
 
-    /// Knock the background down wherever the depth pass found the torus.
+    /// Darken the background wherever the depth pass found the torus.
     ///
-    /// The ASCII donut is drawn on a black terminal; the particle donut needs
-    /// the equivalent. This is not a painted surface: it only removes the
-    /// sunset that would otherwise shine through the gaps between the surface
-    /// particles, and leaves the hole (where the depth buffer is empty) bright.
+    /// This is not a painted surface. It removes the solid field that would
+    /// otherwise show through the gaps between surface particles, and leaves
+    /// the hole, where the depth buffer is empty, untouched.
     pub fn darken_depth(&mut self, factor: f32, tint: Color) {
         let factor = factor.clamp(0.0, 1.0);
         let width = self.width;
@@ -254,7 +248,7 @@ impl Framebuffer {
     /// Alpha-blend a soft disc, respecting the depth buffer.
     ///
     /// This is the particle donut's brush: each surface particle is a tiny
-    /// opaque-ish dot, so the donut reads as a textured object rather than an
+    /// opaque dot, so the donut reads as a textured object rather than an
     /// additive glow cloud. Depth testing keeps the far half of the torus from
     /// showing through the near half.
     pub fn blend_disc(
@@ -379,10 +373,9 @@ impl Framebuffer {
     /// Finish the frame: bloom the bright areas, then apply the vignette,
     /// scanlines and ordered dither in the same full-resolution pass.
     ///
-    /// Merging the two passes matters: at 1131x707 they are 800k pixels each,
-    /// and reading/writing the frame buffer twice was the single largest CPU
-    /// cost after the torus. The bloom field itself is 1/8 resolution, blurred
-    /// twice, and bilinearly sampled here.
+    /// Merging the two passes avoids a second read and write of the frame
+    /// buffer. The bloom field is 1/8 resolution, blurred twice, and bilinearly
+    /// sampled here.
     pub fn finish(&mut self) {
         let bw = self.bloom_w;
         let bh = self.bloom_h;
@@ -390,9 +383,6 @@ impl Framebuffer {
             return;
         }
 
-        // Threshold and downsample. Nine samples per 8x8 block rather than all
-        // sixty-four: the field is low-frequency by construction and the blur
-        // hides the rest.
         const SAMPLES: [(usize, usize); 9] = [
             (1, 1),
             (4, 1),
@@ -436,10 +426,7 @@ impl Framebuffer {
         blur_box(&self.bloom_a, &mut self.bloom_b, bw, bh, 4);
         blur_box(&self.bloom_b, &mut self.bloom_a, bw, bh, 7);
 
-        // Upsample horizontally once per 1/8-resolution row (only 100k pixels),
-        // then blend vertically and post-process in parallel by output row.
         let width = self.width;
-        let height = self.height;
         for by in 0..bh {
             let src = &self.bloom_a[by * bw..(by + 1) * bw];
             let dst = &mut self.hbloom[by * width..(by + 1) * width];
@@ -493,14 +480,12 @@ impl Framebuffer {
                     row[i + 2] = r.clamp(0, 255) as u8;
                 }
             });
-        let _ = height;
     }
 }
 
 fn blur_box(src: &[Rgb], dst: &mut [Rgb], width: usize, height: usize, radius: usize) {
     let radius = radius.min(width.saturating_sub(1)).max(1);
     let window = (radius * 2 + 1) as f32;
-    // Horizontal.
     for y in 0..height {
         let mut sum = [0.0f32; 3];
         for x in 0..=radius.min(width - 1) {
@@ -528,9 +513,6 @@ fn blur_box(src: &[Rgb], dst: &mut [Rgb], width: usize, height: usize, radius: u
             }
         }
     }
-    // Vertical, reading the horizontal pass from `dst` into a temporary row.
-    // `dst` is also the source for the write here, so each column is copied
-    // first; the buffer is small enough that this is a rounding error.
     let mut column = vec![[0.0f32; 3]; height];
     for x in 0..width {
         for (y, slot) in column.iter_mut().enumerate() {

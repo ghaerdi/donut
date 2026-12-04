@@ -1,4 +1,2 @@
-# Matches the compiler the flake's devShell provides, so a rustup build and a
-# reproducible `nix develop` build use the same rustc release.
 [toolchain]
 channel = "1.99.1"

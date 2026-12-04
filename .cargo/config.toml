@@ -1,4 +1,2 @@
-# The devShell pins CARGO_TARGET_DIR=target; a host rustup build uses another
-# compilation of the same rustc and must not share its artifacts (E0514).
 [build]
 target-dir = "target/host"

@@ -123,8 +123,6 @@ impl Scene {
         let width = buffer_w as f32;
         let height = buffer_h as f32;
 
-        // With no painted backdrop there is no reason to push the torus into
-        // the upper half of the frame, so look at its centre.
         let target = Vec3::new(0.0, 0.0, 0.0);
         let yaw = 0.12 * (t * 0.13).sin() + 0.015;
         let pitch = 0.015 + 0.008 * (t * 0.09).sin();
@@ -138,11 +136,6 @@ impl Scene {
         let cam = Camera::look_at(pos, target, Vec3::new(0.0, 1.0, 0.0), 46.0, width, height);
 
         let mut pose = Torus::pose(t);
-        // A non-zero view offset is a world-space rotation of the whole donut;
-        // aerosol, dust and sparks follow the same pose, so the interaction
-        // does not shear the particle field away from its own depth pass.
-        // With the default zero offset the pose is untouched, which is what
-        // keeps the deterministic capture byte-identical.
         let view_rotation = if view.yaw.abs() > 1e-6 || view.pitch.abs() > 1e-6 {
             Some(Mat3::rotation_y(view.yaw).mul_mat3(Mat3::rotation_x(view.pitch)))
         } else {
@@ -154,9 +147,6 @@ impl Scene {
         let center = cam.project(pose.center);
         if let Some((cx, cy, depth)) = center {
             let screen_radius = cam.focal * (TORUS_RADIUS + TUBE_RADIUS) / depth;
-            // Only a suggestion of a halo: the particles themselves, plus
-            // bloom, are the light source. A solid aura here would flatten the
-            // particle cloud back into the sticker this is meant not to be.
             self.fb.add_ellipse(
                 cx,
                 cy,
@@ -177,10 +167,7 @@ impl Scene {
 
         let aura_ms = mark.elapsed().as_secs_f32() * 1000.0;
         mark = std::time::Instant::now();
-        // Depth only: the donut's colour comes from the particle field.
         self.torus.fill_depth(&mut self.fb, &cam, &pose);
-        // Give the particles a dark backing. The hole has no depth, so the
-        // solid field still shows through it.
         self.fb.darken_depth(0.0, NIGHT);
         let depth_ms = mark.elapsed().as_secs_f32() * 1000.0;
         mark = std::time::Instant::now();
@@ -225,8 +212,6 @@ impl Scene {
             return;
         };
         let image = Arc::new(RenderImage::new(vec![Frame::new(buffer)]));
-        // Free the previous atlas tile before adding the new one; otherwise the
-        // atlas grows by a full frame every 16 ms.
         if let Some(previous) = self.blit.take() {
             let _ = window.drop_image(previous);
         }

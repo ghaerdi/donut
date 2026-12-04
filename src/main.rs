@@ -1,8 +1,8 @@
-//! vice-donut — a spinning donut made of particles, drawn with GPUI.
+//! vice-donut is a spinning donut made of particles, drawn with GPUI.
 //!
-//! The window is the whole piece; the only UI is a small wordmark and the frame
-//! telemetry. Everything in the scene is a pure function of `t`, so `--t 12`
-//! freezes the same frame a live run reaches twelve seconds in.
+//! The window is the whole piece; the only UI is a small wordmark and frame
+//! telemetry. The scene is a pure function of `t`, so `--t 12` freezes the same
+//! frame a live run reaches at twelve seconds.
 
 mod math;
 mod palette;
@@ -31,7 +31,7 @@ use scene::{Scene, ViewControl};
 pub const GPUI_REV: &str = "610ea4b8de1c6e887f03563f067278002f41256e";
 pub const GPUI_TAG: &str = "v1.30.2";
 
-/// Matches the font the flake's shell installs. GPUI resolves families exactly
+/// Matches the font the devenv shell installs. GPUI resolves families exactly
 /// and does not follow fontconfig aliases, so "monospace" would find nothing.
 const FONT: &str = "DejaVu Sans Mono";
 const CAPTURE_SECS: f32 = 4.0;
@@ -136,8 +136,6 @@ impl ViceDonut {
         }
         if self.captured {
             let (target_yaw, target_pitch) = view_target(self.pointer);
-            // A critically damped-ish follow: the donut steers toward the
-            // pointer instead of snapping, so small mouse jitter stays soft.
             let follow = 1.0 - (-dt * 12.0).exp();
             self.view_yaw += (target_yaw - self.view_yaw) * follow;
             self.view_pitch += (target_pitch - self.view_pitch) * follow;
@@ -183,8 +181,6 @@ impl ViceDonut {
         self.render_scale = stats.render_scale;
         self.buffer_w = stats.buffer_w;
         self.buffer_h = stats.buffer_h;
-        // Stats are also the headless harness's "a frame was composed" signal,
-        // so they are written on the first paint rather than at shutdown.
         if self.frames == 1 || self.frames % 30 == 0 {
             self.write_stats();
         }
@@ -233,9 +229,6 @@ impl ViceDonut {
         self.pointer = pointer;
         println!("[vice-donut] capture: on");
         if !window.is_fullscreen() {
-            // Fullscreen is the confinement mechanism: the pointer can no
-            // longer leave the window on this single-output host while it
-            // steers the donut.
             window.toggle_fullscreen();
         }
         cx.notify();
@@ -322,8 +315,6 @@ impl ViceDonut {
 impl Render for ViceDonut {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.advance();
-        // The root view owns the focus handle so Escape can release the
-        // pointer capture. Re-focusing is a no-op once it is already focused.
         window.focus(&self.focus_handle, cx);
         window.request_animation_frame();
 
@@ -396,8 +387,6 @@ impl Render for ViceDonut {
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
                     window.focus(&this.focus_handle, cx);
                     if this.captured {
-                        // A second click is the fallback release path if the
-                        // keyboard focus is ever lost.
                         this.release_capture(window, cx);
                     } else {
                         let pointer = normalized_pointer(event.position, window);
@@ -538,7 +527,7 @@ fn capture_from_args(args: &[String]) -> Option<Capture> {
 
 fn print_help() {
     println!(
-        "vice-donut — a spinning neon torus on GPUI\n\n\
+        "vice-donut: a spinning neon torus on GPUI\n\n\
          USAGE:\n  vice-donut [--t SECONDS] [--window WxH]\n\n\
          ENV:\n\
          \x20 VICE_T=SECONDS          freeze the scene at a deterministic time\n\
@@ -552,9 +541,6 @@ fn print_help() {
 
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
-    // Keep the bloom pass from claiming every core: this is a desktop window,
-    // not a render farm, and six workers already turn a 10 ms row loop into
-    // about 2 ms on this machine.
     let _ = rayon::ThreadPoolBuilder::new()
         .num_threads(6)
         .thread_name(|i| format!("vice-donut-bloom-{i}"))
@@ -590,8 +576,6 @@ fn main() {
                 }),
                 focus: true,
                 app_id: Some("vice-donut".to_string()),
-                // The animation is the product; an unfocused window must keep
-                // running at the display cadence instead of parking at 30/60 Hz.
                 inactive_frame_interval: None,
                 low_power_frame_interval: None,
                 thermal_frame_interval: None,
