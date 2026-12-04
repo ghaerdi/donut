@@ -1,18 +1,10 @@
 #!/usr/bin/env bash
-# Render one deterministic frame without a desktop session.
-#
-# GPUI talks to wgpu, which dlopens Vulkan at runtime. The harness removes both
-# sources of ambiguity on this host: lavapipe is the only Vulkan ICD (so the
-# NVIDIA device cannot be selected), and Xvfb provides a plain X11 surface with
-# no compositor. The app is then captured by its own window id, not the X root,
-# and the pixels are checked for variance rather than for file size.
 set -euo pipefail
-export PATH=/run/current-system/sw/bin:$PATH
 
 PROJ=$(cd "$(dirname "$0")" && pwd)
 if [ -z "${VICE_HARNESS_ENV:-}" ]; then
   cd "$PROJ"
-  exec nix develop --command env VICE_HARNESS_ENV=1 bash "$PROJ/headless-check.sh" "$@"
+  exec devenv shell env VICE_HARNESS_ENV=1 bash "$PROJ/headless-check.sh" "$@"
 fi
 
 BIN=${BIN:-$PROJ/target/release/vice-donut}
@@ -27,7 +19,7 @@ EGL_VENDOR=${VICE_EGL_VENDOR:-/run/opengl-driver/share/glvnd/egl_vendor.d/50_mes
 for tool in Xvfb import identify xwininfo; do
   command -v "$tool" >/dev/null 2>&1 || { echo "missing capture tool: $tool" >&2; exit 1; }
 done
-[ -x "$BIN" ] || { echo "missing binary: $BIN (run: nix develop --command cargo build --release)" >&2; exit 1; }
+[ -x "$BIN" ] || { echo "missing binary: $BIN (run: devenv shell cargo build --release)" >&2; exit 1; }
 
 mkdir -p "$PROJ/docs"
 LOG=$(mktemp -d "${TMPDIR:-/tmp}/vice-donut-XXXXXX")
@@ -41,8 +33,6 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# Own the display: a stale Xvfb from another run could have another window on
-# it, and the capture would silently grab the wrong one.
 for n in $(seq 90 140); do
   if [ ! -e "/tmp/.X11-unix/X$n" ]; then
     DISP=":$n"
@@ -65,14 +55,10 @@ export VK_ICD_FILENAMES=$ICD
 export __EGL_VENDOR_LIBRARY_FILENAMES=$EGL_VENDOR
 export LIBGL_ALWAYS_SOFTWARE=1
 export GALLIUM_DRIVER=llvmpipe
-# GPUI takes Wayland whenever WAYLAND_DISPLAY is set, even if DISPLAY points at
-# Xvfb. Unset it or the real compositor gets the window and Xvfb stays blank.
 unset WAYLAND_DISPLAY
 export VICE_T=$T
 export VICE_RUN_SECS=$RUN_SECS
 export VICE_STATS_PATH=$STATS
-# Capture at native 1280x800 rather than the live pixel budget: the screenshot is
-# a documentation artifact and can spend the extra milliseconds.
 export VICE_RENDER_SCALE=${VICE_RENDER_SCALE:-1.0}
 export RUST_LOG=${RUST_LOG:-wgpu_hal=info,wgpu_core=info,gpui_wgpu=info,info}
 
@@ -103,9 +89,6 @@ if [ ! -s "$STATS" ]; then
   exit 1
 fi
 
-# The canvas callback writing stats is not the same event as the swapchain
-# presenting the frame; lavapipe needs a moment. Retry until variance says the
-# pixels are real.
 captured=0
 for _ in $(seq 80); do
   if import -display "$DISP" -window "$WID" -strip "$PARTIAL" 2> "$LOG/import.log"; then
