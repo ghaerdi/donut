@@ -9,7 +9,7 @@
 //! Everything here is an analytic function of scene time. Nothing integrates
 //! state, so `--t 12.5` is the same frame on every machine.
 
-use crate::math::{Camera, Vec3, TAU};
+use crate::math::{Camera, Mat3, Vec3, TAU};
 use crate::palette::{gradient, Color, CYAN, DUST_STOPS, HOT_PINK, ORANGE, TORUS_STOPS, WHITE};
 use crate::raster::{smoothstep01, Framebuffer};
 use crate::rng::Rng;
@@ -168,10 +168,17 @@ impl Particles {
         SURFACE_COUNT + DUST_COUNT + SPARK_COUNT
     }
 
-    pub fn draw(&self, fb: &mut Framebuffer, cam: &Camera, pose: &Pose, t: f32) -> usize {
+    pub fn draw(
+        &self,
+        fb: &mut Framebuffer,
+        cam: &Camera,
+        pose: &Pose,
+        t: f32,
+        view_rotation: Option<Mat3>,
+    ) -> usize {
         let mut drawn = self.draw_surface(fb, cam, pose, t);
         drawn += self.draw_dust(fb, cam, t);
-        drawn += self.draw_sparks(fb, cam, t);
+        drawn += self.draw_sparks(fb, cam, t, view_rotation);
         drawn
     }
 
@@ -276,12 +283,21 @@ impl Particles {
         drawn
     }
 
-    fn draw_sparks(&self, fb: &mut Framebuffer, cam: &Camera, t: f32) -> usize {
+    fn draw_sparks(
+        &self,
+        fb: &mut Framebuffer,
+        cam: &Camera,
+        t: f32,
+        view_rotation: Option<Mat3>,
+    ) -> usize {
         let mut drawn = 0;
         for s in &self.sparks {
             let cycle = ((t / s.period) + s.phase).fract();
             let birth = t - cycle * s.period;
-            let birth_pose = Torus::pose(birth);
+            let mut birth_pose = Torus::pose(birth);
+            if let Some(rotation) = view_rotation {
+                birth_pose.rotation = rotation.mul_mat3(birth_pose.rotation);
+            }
             let (start, normal) = Torus::surface(s.u, s.v, TUBE_RADIUS + 0.015);
             let start = birth_pose.world(start);
             let tangent = birth_pose.direction(Vec3::new(-start.z, 0.0, start.x).normalize());

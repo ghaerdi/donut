@@ -17,7 +17,7 @@ use rayon::prelude::*;
 use gpui::{Bounds, Corners, Pixels, RenderImage, Window};
 use image::{Frame, RgbaImage};
 
-use crate::math::{Camera, Vec3};
+use crate::math::{Camera, Mat3, Vec3};
 use crate::palette::{
     gradient, Color, CORAL, CYAN, DEEP_INDIGO, HOT_PINK, INDIGO, MAGENTA, NIGHT, ORANGE, PURPLE,
     WHITE,
@@ -43,6 +43,15 @@ struct Star {
     phase: f32,
     speed: f32,
     hue: f32,
+}
+
+/// User-controlled view offsets, applied on top of the automatic spin.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ViewControl {
+    /// Rotation around the world Y axis, in radians.
+    pub yaw: f32,
+    /// Rotation around the world X axis, in radians.
+    pub pitch: f32,
 }
 
 pub struct FrameStats {
@@ -117,7 +126,13 @@ impl Scene {
         (PIXEL_BUDGET as f32 / pixels).sqrt().clamp(0.28, 1.0)
     }
 
-    pub fn draw(&mut self, window: &mut Window, bounds: Bounds<Pixels>, t: f32) -> FrameStats {
+    pub fn draw(
+        &mut self,
+        window: &mut Window,
+        bounds: Bounds<Pixels>,
+        t: f32,
+        view: ViewControl,
+    ) -> FrameStats {
         let logical_w = bounds.size.width.as_f32().max(1.0);
         let logical_h = bounds.size.height.as_f32().max(1.0);
         let window_scale = window.scale_factor().max(0.0001);
@@ -190,7 +205,20 @@ impl Scene {
         let bg_ms = mark.elapsed().as_secs_f32() * 1000.0;
         mark = std::time::Instant::now();
 
-        let pose = Torus::pose(t);
+        let mut pose = Torus::pose(t);
+        // A non-zero view offset is a world-space rotation of the whole donut;
+        // aerosol, dust and sparks follow the same pose, so the interaction
+        // does not shear the particle field away from its own depth pass.
+        // With the default zero offset the pose is untouched, which is what
+        // keeps the deterministic capture byte-identical.
+        let view_rotation = if view.yaw.abs() > 1e-6 || view.pitch.abs() > 1e-6 {
+            Some(Mat3::rotation_y(view.yaw).mul_mat3(Mat3::rotation_x(view.pitch)))
+        } else {
+            None
+        };
+        if let Some(rotation) = view_rotation {
+            pose.rotation = rotation.mul_mat3(pose.rotation);
+        }
         let center = cam.project(pose.center);
         if let Some((cx, cy, depth)) = center {
             let screen_radius = cam.focal * (TORUS_RADIUS + TUBE_RADIUS) / depth;
@@ -224,7 +252,9 @@ impl Scene {
         self.fb.darken_depth(0.0, NIGHT);
         let depth_ms = mark.elapsed().as_secs_f32() * 1000.0;
         mark = std::time::Instant::now();
-        let particles = self.particles.draw(&mut self.fb, &cam, &pose, t);
+        let particles = self
+            .particles
+            .draw(&mut self.fb, &cam, &pose, t, view_rotation);
         let particles_ms = mark.elapsed().as_secs_f32() * 1000.0;
         mark = std::time::Instant::now();
         self.fb.finish();
