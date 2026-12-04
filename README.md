@@ -64,26 +64,27 @@ devenv shell cargo build --release
 devenv shell ./target/release/vice-donut
 ```
 
-The shell pins nixpkgs to the host's revision. Its glibc must be at least as new
-as the one the system Vulkan and EGL drivers were built against, or the wgpu
-loader cannot dlopen them and the window never gets a surface. The shell also
-provides the compiler, `pkg-config`, the graphics loader libraries, and DejaVu
-Sans Mono with a fontconf so the HUD resolves.
+The shell pins a nixpkgs revision for reproducible builds. Its glibc must be at
+least as new as the one the system Vulkan and EGL drivers were built against, or
+the wgpu loader cannot load them and the window never gets a surface. The shell
+also provides the compiler, `pkg-config`, the graphics loader libraries, and
+DejaVu Sans Mono with a fontconf so the HUD resolves.
 
 ### Hybrid-GPU machines
 
 On a hybrid-GPU host, GPUI's adapter sort may prefer the discrete GPU while the
 compositor runs on the integrated one. The discrete present path then runs the
-window at a few fps even when composition is fast. Force the GPU the compositor
-is using:
+window at a few fps even when composition is fast. Force the adapter the
+compositor uses:
 
 ```sh
-devenv shell env ZED_DEVICE_ID=0x150e ./target/release/vice-donut
+devenv shell env ZED_DEVICE_ID=0x1234 ./target/release/vice-donut
 ```
 
-`0x150e` is the Radeon 890M on the development machine. Find the right `device`
-for another machine with `RUST_LOG=gpui_wgpu=info`; the line `Selected GPU` names
-the adapter. On a single-GPU machine the filter is unnecessary.
+The value is a placeholder; use the PCI device id of the GPU the compositor runs
+on. Find it with `RUST_LOG=gpui_wgpu=info`, where the `Selected GPU` line names
+the adapter, and `lspci -nn` maps that adapter to an id. On a single-GPU machine
+the filter is unnecessary.
 
 The window is 1280x800 logical. On a tiling compositor it is tiled; closing the
 window exits.
@@ -124,9 +125,9 @@ pointer to the top-right produces yaw 2.612 and pitch 0.680, and Escape releases
 
 Without `VICE_RENDER_SCALE`, the live renderer targets 700,000 internal pixels
 (`PIXEL_BUDGET` in `src/scene.rs`), which keeps the tiled 4K window smooth.
-`headless-check.sh` forces scale 1.0 so the documentation frame is captured at
-the full 1280x800. The scene is a CPU raster, so the pixel budget, not the
-particle count, is the first performance lever.
+`headless-check.sh` forces scale 1.0 so its capture is at the full 1280x800. The
+scene is a CPU raster, so the pixel budget, not the particle count, is the first
+performance lever.
 
 ## Deterministic capture
 
@@ -139,7 +140,8 @@ lavapipe as the only Vulkan ICD, and unsets `WAYLAND_DISPLAY`. GPUI prefers
 Wayland whenever it is set, which would leave Xvfb empty. It waits for the app's
 X11 window, captures that window rather than the X root, and retries until the
 PNG has real pixel variance. It writes `target/headless/vice-donut.png` and
-`target/headless/last-run.json`, both ignored by Git.
+`target/headless/last-run.json`, both ignored by Git. On a non-NixOS host, point
+`VICE_ICD` and `VICE_EGL_VENDOR` at that system's lavapipe and Mesa files.
 
 Two runs of the same build produce a byte-identical PNG:
 
@@ -155,24 +157,24 @@ deterministic, and the PNG is stripped of metadata.
 
 ## Performance
 
-Measured on the development machine:
+Measured on a hybrid-GPU laptop with a 4K 2x display:
 
 - Headless, lavapipe and Xvfb, 1280x800 window and buffer, 28k particles: 155
   frames in 5.01 s, 30.9 fps average, compose 23.6 ms on the final frame,
-  blit 0.5 ms. The host is shared, so the average moves with load; compose is the
-  more stable number. The per-particle
-  surface and lighting loop is the largest phase now that the background passes
-  are gone. Run `VICE_PROFILE=1` to see the split. The particle math runs on a
-  six-worker rayon pool while the dot writes stay in a deterministic order.
-- Real session, niri, forced Radeon 890M, 1781x1135 logical on a 4K 2x output,
-  1048x668 buffer, 28k particles: compose 19.9 ms, blit 1.0 ms. The 4K column is
-  8.1 M device pixels; the internal buffer is capped by the pixel budget. Overall
-  fps on the shared host is dominated by present and compositor scheduling and
-  ranged from 8 to 25 fps across runs. The app controls compose time, and these
-  are the numbers it reports, not a headless estimate.
-- The default NVIDIA adapter is much slower on the development machine. The
-  `ZED_DEVICE_ID` command above is the working configuration. The app prints the
-  adapter only with `RUST_LOG=gpui_wgpu=info`.
+  blit 0.5 ms. The machine was shared, so the average moves with load; compose is
+  the more stable number. The per-particle surface and lighting loop is the
+  largest phase now that the background passes are gone. Run `VICE_PROFILE=1` to
+  see the split. The particle math runs on a six-worker rayon pool while the dot
+  writes stay in a deterministic order.
+- Real session on the same machine, 1781x1135 logical with a 1048x668 buffer, 28k
+  particles: compose 19.9 ms, blit 1.0 ms. The 4K column is 8.1 M device pixels;
+  the internal buffer is capped by the pixel budget. Overall fps is dominated by
+  present and compositor scheduling and ranged from 8 to 25 fps across runs. The
+  app controls compose time, and these are the numbers it reports, not a headless
+  estimate.
+- On some hybrid setups the discrete GPU is slower to present than the integrated
+  one. The `ZED_DEVICE_ID` command above selects the compositor's adapter. The app
+  prints the adapter only with `RUST_LOG=gpui_wgpu=info`.
 
 ## Layout
 
@@ -207,5 +209,5 @@ ranges, framebuffer depth behaviour, and the CLI and window parsers.
   system. The 28k particles are a deliberate budget, not a hardware limit.
 - The window is a normal toplevel. On a tiling compositor it is tiled. Use the
   compositor's fullscreen key if you want the scene edge to edge.
-- The `ZED_DEVICE_ID` value in the run command is specific to the development
-  machine's Radeon 890M. It is documented rather than baked into the binary.
+- The `ZED_DEVICE_ID` filter is a workaround for hybrid-GPU present scheduling.
+  It is looked up at runtime and is not built into the binary.
